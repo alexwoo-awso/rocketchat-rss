@@ -15,7 +15,7 @@ import { logRss } from '../lib/RssLogger';
 
 export class RssCommand implements ISlashCommand {
     public command = 'rss';
-    public i18nParamsExample = 'help | subscribe <feed-url> [#channel] | config global set logo <https://...>';
+    public i18nParamsExample = 'help | subscribe <feed-url> [#channel] | filter #channel add include <keywords>';
     public i18nDescription = 'Manage RSS feed subscriptions';
     public providesPreview = false;
 

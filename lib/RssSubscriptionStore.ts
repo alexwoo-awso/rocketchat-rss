@@ -11,6 +11,9 @@ import {
     RSS_SUBSCRIPTION_COLLECTION,
 } from './constants';
 import {
+    toFilterConfig,
+} from './RssFilter';
+import {
     RssSubscription,
     RssDeliveryIdentityConfig,
 } from './types';
@@ -96,6 +99,8 @@ export class RssSubscriptionStore {
             updatedAt: candidate.updatedAt,
             nextRunAt: candidate.nextRunAt,
             recentItemKeys: candidate.recentItemKeys,
+            itemKeyVersion: candidate.itemKeyVersion,
+            filter: toFilterConfig(candidate.filter),
             feedTitle: candidate.feedTitle,
             lastCheckedAt: candidate.lastCheckedAt,
             lastSuccessAt: candidate.lastSuccessAt,

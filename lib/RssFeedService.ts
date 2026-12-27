@@ -25,8 +25,16 @@ import {
     RssConfigStore,
 } from './RssConfigStore';
 import {
+    ITEM_KEY_VERSION,
+} from './constants';
+import {
     RssFeedReader,
 } from './RssFeedReader';
+import {
+    FILTER_LISTS,
+    parseKeywords,
+    RssFilterList,
+} from './RssFilter';
 import {
     RssProcessor,
 } from './RssProcessor';
@@ -37,6 +45,7 @@ import {
     ProcessSubscriptionResult,
     RssChannelConfig,
     RssDeliveryIdentityConfig,
+    RssFilterConfig,
     RssSubscription,
 } from './types';
 
@@ -69,6 +78,8 @@ export class RssFeedService {
                 return this.handleSubscribe(args, context, read, http, persistence);
             case 'config':
                 return this.handleConfig(args, context, read, persistence);
+            case 'filter':
+                return this.handleFilter(args, context, read, persistence);
             case 'list':
                 return this.handleList(read);
             case 'remove':
@@ -95,6 +106,9 @@ export class RssFeedService {
             '/rss config global [show|set|clear] [logo|display-name|username] [value]',
             '/rss config <#channel> [show|set|clear] [logo|display-name|username] [value]',
             '/rss config <subscription-id|feed-url> [show|set|clear] [logo|display-name|username] [value]',
+            '/rss filter <global|#channel|subscription-id|feed-url> [show]',
+            '/rss filter <#channel|subscription-id|feed-url> <set|add|remove> <include|require|exclude> <keyword, keyword, ...>',
+            '/rss filter <#channel|subscription-id|feed-url> <off|inherit>',
             '/rss list',
             '/rss remove <subscription-id|feed-url>',
             '/rss pause <subscription-id|feed-url>',
@@ -106,6 +120,8 @@ export class RssFeedService {
             '- `logo` expects an http/https image URL.',
             '- `display-name` sets the visible sender alias for app-posted messages.',
             '- `username` accepts `app` or an existing Rocket.Chat username such as `@newsbot`.',
+            '- Filters: an item needs one `include` and one `require` match and no `exclude` match. `*` is a wildcard, e.g. `vulnerab*`.',
+            '- A subscription filter replaces the channel filter, which replaces the defaults from the app settings.',
         ].join('\n');
     }
 
@@ -152,6 +168,7 @@ export class RssFeedService {
             updatedAt: now,
             nextRunAt: new Date(Date.now() + intervalMinutes * 60 * 1000).toISOString(),
             recentItemKeys: feed.items.map((item) => item.key),
+            itemKeyVersion: ITEM_KEY_VERSION,
             feedTitle: feed.title,
             lastCheckedAt: now,
             lastSuccessAt: now,
@@ -224,6 +241,87 @@ export class RssFeedService {
         return [
             `${capitalize(action)}ed RSS config for ${updatedScope.label}.`,
             this.formatConfigScope(updatedScope, await configStore.getGlobal()),
+        ].join('\n');
+    }
+
+    private async handleFilter(
+        args: Array<string>,
+        context: SlashCommandContext,
+        read: IRead,
+        persistence: IPersistence,
+    ): Promise<string> {
+        const [scopeToken = 'global', action = 'show', list, ...valueParts] = args;
+        const scope = await this.resolveConfigScope(scopeToken, context, read);
+        if (!scope) {
+            return 'Filter target not found. Use `global`, `#channel`, or a subscription id/feed URL.';
+        }
+
+        const defaults = await this.processor.getDefaultFilter(read);
+        if (action === 'show') {
+            return this.formatFilter(scope, defaults);
+        }
+
+        if (scope.kind === 'global') {
+            return 'Default keywords are edited in the app settings (Administration > Marketplace > Private Apps > RocketChat RSS > Settings).';
+        }
+
+        const stored = scope.kind === 'channel' ? scope.channelConfig?.filter : scope.subscription.filter;
+        let next: RssFilterConfig | undefined;
+
+        if (action === 'off') {
+            next = {};
+        } else if (action !== 'inherit') {
+            if (!['set', 'add', 'remove'].includes(action) || !FILTER_LISTS.includes(list as RssFilterList)) {
+                return 'Usage: /rss filter <target> <set|add|remove> <include|require|exclude> <keyword, keyword, ...>';
+            }
+
+            const keywords = parseKeywords(valueParts.join(' '));
+            if (!keywords.length) {
+                return 'Missing keywords. Separate them with commas.';
+            }
+
+            // A first change starts from what is currently in effect, so `add` extends inherited keywords.
+            const inherited = scope.kind === 'subscription' ? scope.channelConfig?.filter ?? defaults : defaults;
+            const base = stored ?? inherited;
+            const current = base[list as RssFilterList] ?? [];
+            const removed = new Set(keywords.map((keyword) => keyword.toLowerCase()));
+            const updated = action === 'set'
+                ? keywords
+                : action === 'add'
+                    ? parseKeywords([...current, ...keywords].join(','))
+                    : current.filter((keyword) => !removed.has(keyword.toLowerCase()));
+
+            next = { ...base, [list]: updated };
+        }
+
+        const updatedAt = new Date().toISOString();
+        if (scope.kind === 'channel') {
+            await new RssConfigStore(read, persistence).saveChannel({
+                ...scope.channelConfig,
+                roomId: scope.room.id,
+                roomName: scope.room.displayName || scope.room.slugifiedName || scope.room.id,
+                updatedAt,
+                filter: next,
+            });
+        } else {
+            await new RssSubscriptionStore(read, persistence).save({ ...scope.subscription, filter: next, updatedAt });
+        }
+
+        const updatedScope = await this.resolveConfigScope(scopeToken, context, read);
+        return updatedScope ? this.formatFilter(updatedScope, defaults) : 'Filter was saved.';
+    }
+
+    private formatFilter(scope: ConfigScope, defaults: RssFilterConfig): string {
+        const candidates: Array<[string, RssFilterConfig | undefined]> = [
+            ['subscription', scope.kind === 'subscription' ? scope.subscription.filter : undefined],
+            ['channel', scope.kind === 'global' ? undefined : scope.channelConfig?.filter],
+            ['app settings', defaults],
+        ];
+        const [source, filter] = candidates.find(([, config]) => Boolean(config)) as [string, RssFilterConfig];
+
+        return [
+            `RSS filter for ${scope.label} (from ${source}):`,
+            ...FILTER_LISTS.map((list) => `- ${list}: ${filter[list]?.join(', ') || '(none)'}`),
         ].join('\n');
     }
 
@@ -395,6 +493,7 @@ export class RssFeedService {
 
         if (scope.kind === 'channel') {
             await configStore.saveChannel({
+                ...scope.channelConfig,
                 roomId: scope.room.id,
                 roomName: scope.room.displayName || scope.room.slugifiedName || scope.room.id,
                 updatedAt: new Date().toISOString(),
@@ -564,11 +663,13 @@ export class RssFeedService {
             return `- ${result.subscription.id}: no new items`;
         }
 
+        const wantedCount = result.detectedCount - result.filteredCount;
+        const filtered = result.filteredCount ? `, ${result.filteredCount} filtered out or already posted` : '';
         if (result.dryRun) {
-            return `- ${result.subscription.id}: detected ${result.detectedCount} new item(s), delivery skipped because dry-run mode is enabled`;
+            return `- ${result.subscription.id}: detected ${wantedCount} new item(s)${filtered}, delivery skipped because dry-run mode is enabled`;
         }
 
-        return `- ${result.subscription.id}: delivered ${result.deliveredCount}/${result.detectedCount} new item(s)`;
+        return `- ${result.subscription.id}: delivered ${result.deliveredCount}/${wantedCount} new item(s)${filtered}`;
     }
 
     private requiresConfiguredDefaultRoom(room: IRoom): boolean {
