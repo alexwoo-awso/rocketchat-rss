@@ -1,6 +1,6 @@
 {
   "name": "rocketchat-rss",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Universal and flexible RSS feed client for Rocket.Chat Apps-Engine.",
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@rocket.chat/apps-cli": "1.13.0",
-    "@rocket.chat/apps-engine": "1.60.0",
+    "@rocket.chat/apps-engine": "1.61.0",
     "@rocket.chat/ui-kit": "~0.37.0",
     "@types/node": "16.18.126",
     "typescript": "5.4.5"

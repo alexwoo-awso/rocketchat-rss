@@ -9,7 +9,9 @@ Universal and flexible RSS feed client for Rocket.Chat, built on the official Ap
 - persistent feed subscriptions stored in app persistence
 - per-subscription target room and polling interval
 - global, per-channel, and per-subscription delivery identity overrides
-- deduplication of previously seen entries
+- keyword filters: app-wide defaults, per channel and per subscription
+- deduplication of previously seen entries, also between feeds of the same channel
+- digest message when a feed delivers many items at once
 - safe bootstrap behavior that stores current items without flooding rooms on subscribe
 - optional dry-run mode for validation before enabling delivery
 - slash-command driven operations for subscribe, config, list, pause, resume, test, run, and remove
@@ -68,6 +70,9 @@ Universal and flexible RSS feed client for Rocket.Chat, built on the official Ap
 - `/rss config global [show|set|clear] [logo|display-name|username] [value]`
 - `/rss config <#channel> [show|set|clear] [logo|display-name|username] [value]`
 - `/rss config <subscription-id|feed-url> [show|set|clear] [logo|display-name|username] [value]`
+- `/rss filter <global|#channel|subscription-id|feed-url> [show]`
+- `/rss filter <#channel|subscription-id|feed-url> <set|add|remove> <include|require|exclude> <keyword, keyword, ...>`
+- `/rss filter <#channel|subscription-id|feed-url> <off|inherit>`
 - `/rss list`
 - `/rss remove <subscription-id|feed-url>`
 - `/rss pause <subscription-id|feed-url>`
@@ -82,10 +87,33 @@ Universal and flexible RSS feed client for Rocket.Chat, built on the official Ap
 - `Default user pinning`
 - `Request timeout ms`
 - `User agent`
+- `Default include keywords`, `Default required topic keywords`, `Default exclude keywords`
+- `Maximum messages per feed and poll`
 - `Dry run mode`
 - `Logging level`
 
 `Dry run mode` is enabled by default. While it is enabled, feeds are fetched, parsed, deduplicated, and tracked, but scheduled or manual runs will not post messages into channels.
+
+## Keyword filters
+
+An item is posted when its title or summary matches at least one `include` keyword, at least one `require` keyword and no `exclude` keyword. An empty list imposes no restriction.
+
+- Keywords are separated by commas, match whole words and ignore case. `*` is a wildcard: `vulnerab*`.
+- `PHP` does not match file names such as `index.php`.
+- A subscription filter replaces the channel filter, which replaces the defaults from the app settings.
+- `off` posts everything regardless of inherited filters; `inherit` removes the override.
+- Filtered items count as seen, so changing a filter does not post old items.
+
+```text
+/rss filter #security set include nginx, PostgreSQL, Windows
+/rss filter #security set require CVE, vulnerab*, exploit*
+/rss filter #security add include HAProxy
+/rss filter rss-abc123 off
+```
+
+## Compatibility
+
+`requiredApiVersion` in `app.json` must be a range (`^1.61.0`). A bare `1.61.0` means exactly that version, and Rocket.Chat then disables the app with `compiler_error_disabled` after a server upgrade.
 
 ## Branding and Sender Overrides
 

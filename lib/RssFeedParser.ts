@@ -1,9 +1,10 @@
 import {
+    MAX_FEED_ITEMS,
+} from './constants';
+import {
     ParsedRssFeed,
     RssFeedItem,
 } from './types';
-
-const ITEM_LIMIT = 20;
 
 export class RssFeedParser {
     public parse(xml: string): ParsedRssFeed {
@@ -13,7 +14,7 @@ export class RssFeedParser {
         const items = itemBlocks
             .map((block) => this.parseItem(block, isAtom))
             .filter((item): item is RssFeedItem => Boolean(item))
-            .slice(0, ITEM_LIMIT);
+            .slice(0, MAX_FEED_ITEMS);
 
         return {
             title: this.parseFeedTitle(document, isAtom) ?? 'Untitled feed',
@@ -34,7 +35,7 @@ export class RssFeedParser {
         const summary = this.getText(block, ['description', 'summary', 'content', 'content:encoded']);
         const publishedAt = this.parseDate(this.getText(block, ['pubDate', 'published', 'updated', 'dc:date']));
         const author = this.getText(block, ['author', 'dc:creator', 'name']);
-        const key = this.buildItemKey(guid, url, title, publishedAt, summary);
+        const key = this.buildItemKey(guid, url, title, publishedAt);
 
         if (!key) {
             return undefined;
@@ -140,17 +141,12 @@ export class RssFeedParser {
         return new Date(timestamp).toISOString();
     }
 
-    private buildItemKey(...values: Array<string | undefined>): string | undefined {
-        const normalized = values
-            .filter((value): value is string => Boolean(value))
-            .map((value) => value.trim())
-            .filter((value) => value.length > 0);
+    // Only identity fields belong in the key. Summaries can change on every fetch ("52 minutes ago"),
+    // which would make an already posted item look new again.
+    private buildItemKey(guid: string | undefined, url: string | undefined, title: string, publishedAt: string | undefined): string | undefined {
+        const key = guid || url || [title, publishedAt].filter(Boolean).join('|');
 
-        if (!normalized.length) {
-            return undefined;
-        }
-
-        return normalized.join('|').slice(0, 512);
+        return key ? key.slice(0, 512) : undefined;
     }
 }
 
@@ -198,6 +194,10 @@ function decodeEntities(input: string): string {
 
     return named
         .replace(/&#160;/g, ' ')
-        .replace(/&#(\d+);/g, (_, value) => String.fromCharCode(Number(value)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, value) => String.fromCharCode(parseInt(value, 16)));
+        .replace(/&#(\d+);/g, (_, value) => decodeCodePoint(Number(value)))
+        .replace(/&#x([0-9a-f]+);/gi, (_, value) => decodeCodePoint(parseInt(value, 16)));
+}
+
+function decodeCodePoint(value: number): string {
+    return value <= 0x10ffff ? String.fromCodePoint(value) : '';
 }

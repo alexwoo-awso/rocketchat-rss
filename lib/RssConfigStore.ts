@@ -12,6 +12,9 @@ import {
     RSS_GLOBAL_CONFIG_COLLECTION,
 } from './constants';
 import {
+    toFilterConfig,
+} from './RssFilter';
+import {
     RssChannelConfig,
     RssDeliveryIdentityConfig,
 } from './types';
@@ -99,6 +102,7 @@ export class RssConfigStore {
             roomName: candidate.roomName,
             updatedAt: candidate.updatedAt,
             identityConfig: this.toIdentityConfig(candidate.identityConfig),
+            filter: toFilterConfig(candidate.filter),
         };
     }
 

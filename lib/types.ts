@@ -20,6 +20,12 @@ export interface RssDeliveryIdentityConfig {
     senderUsername?: string;
 }
 
+export interface RssFilterConfig {
+    include?: Array<string>;
+    require?: Array<string>;
+    exclude?: Array<string>;
+}
+
 export interface RssSubscription {
     id: string;
     feedUrl: string;
@@ -31,6 +37,8 @@ export interface RssSubscription {
     updatedAt: string;
     nextRunAt: string;
     recentItemKeys: Array<string>;
+    itemKeyVersion?: number;
+    filter?: RssFilterConfig;
     feedTitle?: string;
     lastCheckedAt?: string;
     lastSuccessAt?: string;
@@ -44,6 +52,7 @@ export interface ProcessSubscriptionResult {
     feedTitle?: string;
     deliveredCount: number;
     detectedCount: number;
+    filteredCount: number;
     bootstrapItemCount: number;
     dryRun: boolean;
     skipped?: string;
@@ -55,4 +64,5 @@ export interface RssChannelConfig {
     roomName: string;
     updatedAt: string;
     identityConfig?: RssDeliveryIdentityConfig;
+    filter?: RssFilterConfig;
 }
